@@ -905,6 +905,70 @@
         .leaflet-popup-tip {
             background: rgba(0, 0, 0, 0.9);
         }
+
+        /* === Full-screen map + live feed (2026) === */
+        :root { --header-h: 72px; }
+        .header-content { max-width: none; }
+        .main-container { max-width: none; margin-top: var(--header-h); padding: 0; }
+        .control-panel { display: flex; flex-wrap: wrap; gap: 0; margin: 0; }
+        .control-panel > .panel { flex: 1 1 420px; border-radius: 0; }
+        .control-panel > .panel.map-panel {
+            order: -1; flex: 1 1 100%; height: calc(100dvh - var(--header-h));
+            padding: 0; position: relative; border: 0;
+        }
+        .map-panel .panel-title {
+            position: absolute; z-index: 1001; top: 1rem; left: 1rem; margin: 0;
+            background: rgba(0,0,0,.65); padding: .6rem 1rem; border-radius: 999px;
+        }
+        .map-panel .map-container { height: 100%; border: 0; border-radius: 0; }
+        .map-panel #realMap { border-radius: 0; }
+        .map-panel .location-search { top: 4.25rem; }
+        .map-panel .route-info {
+            position: absolute; z-index: 1001; left: 1rem; bottom: 1rem; max-width: 520px;
+            background: rgba(0,0,0,.65); padding: .75rem 1rem; border-radius: 12px; font-size: .85rem;
+        }
+        .expanded-section { display: flex; flex-wrap: wrap; gap: 0; margin: 0; }
+        .expanded-section > .panel { flex: 1 1 420px; border-radius: 0; }
+        .expanded-section > .panel.feed-panel {
+            order: -1; flex: 1 1 100%; height: calc(100dvh - var(--header-h));
+            padding: 0; position: relative; border: 0; display: flex; flex-direction: column;
+        }
+        .feed-panel .panel-title {
+            position: absolute; z-index: 6; top: 1rem; left: 1rem; margin: 0;
+            background: rgba(0,0,0,.65); padding: .6rem 1rem; border-radius: 999px;
+        }
+        .feed-panel .live-feed-container {
+            flex: 1; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0;
+        }
+        #liveVideo {
+            position: absolute; inset: 0; width: 100%; height: 100%;
+            object-fit: cover; background: #000; display: none;
+        }
+        .video-overlay { pointer-events: none; }
+        .live-feed-container.has-stream .video-overlay {
+            background: none; align-items: flex-start; justify-content: flex-end;
+            padding: 1rem; font-size: 1rem;
+        }
+        .live-feed-container.has-stream #feedStatus {
+            background: rgba(0,0,0,.65); padding: .4rem .8rem; border-radius: 999px;
+        }
+        .map-panel:fullscreen, .feed-panel:fullscreen {
+            width: 100%; height: 100%; background: #000;
+        }
+        .map-panel:fullscreen .map-container,
+        .feed-panel:fullscreen .live-feed-container { height: 100%; }
+        @media (max-width: 768px) {
+            :root { --header-h: 118px; }
+            .main-container { padding: 0; }
+            .map-panel .location-search {
+                position: absolute; top: 4.25rem; left: 50%; transform: translateX(-50%);
+                margin: 0; width: min(94vw, 520px);
+            }
+            .map-panel .search-input { flex: 1; width: auto; min-width: 0; }
+            .map-panel .map-info-panel { display: none; }
+            .map-panel .route-info { display: none; }
+            .video-controls { flex-wrap: wrap; }
+        }
     </style>
 </head>
 <body>
@@ -919,15 +983,15 @@
                 </div>
                 <div class="status-item">
                     <div class="status-dot" id="aiDot"></div>
-                    <span>AI Active</span>
+                    <span id="aiStatusText">AI Standby</span>
                 </div>
                 <div class="status-item">
                     <div class="status-dot" id="droneDot"></div>
-                    <span id="droneStatus">Drone Connected</span>
+                    <span id="droneStatus">No Drone Connected</span>
                 </div>
                 <div class="status-item">
                     <div class="status-dot" id="feedDot"></div>
-                    <span>Live Feed Active</span>
+                    <span id="feedHeaderStatus">Live Feed</span>
                 </div>
                 <div class="status-item">
                     <span id="systemTime">00:00:00</span>
@@ -952,12 +1016,13 @@
                     <div class="control-group">
                         <label>Drone Protocol</label>
                         <select class="control-input" id="droneProtocol">
-                            <option value="mavlink">MAVLink (ArduPilot/PX4)</option>
-                            <option value="dji">DJI SDK</option>
-                            <option value="parrot">Parrot Ground SDK</option>
-                            <option value="yuneec">Yuneec SDK</option>
-                            <option value="custom">Custom Protocol</option>
-                            <option value="simulator">Simulator Mode</option>
+                            <option value="mavlink">MAVLink (ArduPilot/PX4 + many others)</option>
+                            <option value="dji">DJI (Cloud API / SDK bridge)</option>
+                            <option value="parrot">Parrot ANAFI (Olympe bridge)</option>
+                            <option value="autel">Autel (SDK bridge)</option>
+                            <option value="skydio">Skydio (Cloud API bridge)</option>
+                            <option value="generic_http">Generic / Custom (HTTP telemetry)</option>
+                            <option value="simulator">Simulator Mode (training only)</option>
                         </select>
                     </div>
                     <div class="control-group">
@@ -1026,8 +1091,8 @@
                 </div>
             </div>
 
-            <!-- Interactive Real Map Display -->
-            <div class="panel">
+            <!-- Interactive Real Map Display (full screen) -->
+            <div class="panel map-panel" id="mapPanel">
                 <h2 class="panel-title">🗺️ Global Wildlife Monitoring Map</h2>
                 <div class="map-container">
                     <!-- Location Search -->
@@ -1074,6 +1139,7 @@
                         <button class="map-control-btn" id="clearMap" title="Clear All Markers">🗑️ Clear</button>
                         <button class="map-control-btn" id="centerDrone" title="Center on Drone">🎯 Drone</button>
                         <button class="map-control-btn" id="toggleOffline" title="Toggle Offline Mode">📶 Online</button>
+                        <button class="map-control-btn" id="mapFullscreen" title="Full-screen map">⛶ Full Screen</button>
                     </div>
                 </div>
                 
@@ -1143,23 +1209,25 @@
                 
                 <!-- Wildlife API Integration Status -->
                 <div class="satellite-status">
-                    <h4>🐾 Wildlife ID API Status</h4>
-                    <p><strong>iNaturalist API:</strong> <span style="color: #00ff88;" id="inaturalistStatus">Connected</span></p>
-                    <p><strong>eBird API:</strong> <span style="color: #00ff88;" id="ebirdStatus">Connected</span></p>
-                    <p><strong>African Wildlife DB:</strong> <span style="color: #00ff88;" id="africaStatus">Connected</span></p>
-                    <p><strong>Local Cache:</strong> <span style="color: #00ff88;">50,000+ species</span></p>
+                    <h4>🐾 System &amp; API Status</h4>
+                    <p><strong>WildGuard Backend:</strong> <span id="backendStatus">Checking…</span></p>
+                    <p><strong>Live Stream:</strong> <span id="streamStatus">Checking…</span></p>
+                    <p><strong>iNaturalist API:</strong> <span id="inaturalistStatus">Checking…</span></p>
+                    <p><strong>GBIF API:</strong> <span id="gbifStatus">Checking…</span></p>
+                    <p><strong>eBird API:</strong> <span id="ebirdStatus">Checking…</span></p>
                 </div>
             </div>
         </div>
 
         <!-- Live Feed and Advanced Analytics Section -->
         <div class="expanded-section">
-            <div class="panel">
-                <h2 class="panel-title">📹 Live Multi-Feed & Audio Analysis</h2>
+            <div class="panel feed-panel" id="feedPanel">
+                <h2 class="panel-title">📹 Live Feed &amp; Audio Analysis</h2>
                 <div class="live-feed-container">
                     <div class="video-feed" id="videoFeed">
+                        <video id="liveVideo" playsinline muted autoplay></video>
                         <div class="video-overlay">
-                            <span id="feedStatus">🎥 DRONE FEED READY</span>
+                            <span id="feedStatus">🎥 CHECKING STREAM…</span>
                         </div>
                     </div>
                     <div class="video-controls">
@@ -1169,6 +1237,7 @@
                         <button class="video-btn" id="toggleNightVision">🌙 Night Vision</button>
                         <button class="video-btn" id="toggleZoom">🔍 Zoom</button>
                         <button class="video-btn" id="audioAnalysis">🎵 Audio</button>
+                        <button class="video-btn" id="feedFullscreen">⛶ Full Screen</button>
                     </div>
                 </div>
                 
@@ -1492,6 +1561,7 @@
 
     <!-- Load Required Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
     
     <script>
         // Enhanced system initialization with real drone compatibility and offline capabilities
@@ -1521,8 +1591,125 @@
             inaturalist: 'https://api.inaturalist.org/v1/observations',
             ebird: 'https://api.ebird.org/v2/data/obs',
             gbif: 'https://api.gbif.org/v1/occurrence/search',
-            africaWildlife: 'https://api.africanwildlife.org/v1/species'
+            gbif: 'https://api.gbif.org/v1/occurrence/search'
         };
+
+        // === WildGuard backend integration ===
+        // Same-origin when served by the backend; on GitHub Pages (static only)
+        // set localStorage 'wildguard_api_base' to the deployed backend URL.
+        const API_BASE = (localStorage.getItem('wildguard_api_base') ||
+            (location.hostname.endsWith('github.io') ? '' : location.origin)).replace(/\/$/, '');
+        let backendOnline = false;
+        let simulatorEnabled = new URLSearchParams(location.search).get('simulator') === '1';
+        const seenBackendDetections = new Set();
+
+        async function apiFetch(path, options = {}) {
+            if (!API_BASE) throw new Error('No backend configured');
+            const token = localStorage.getItem('wildguard_token');
+            const response = await fetch(API_BASE + path, {
+                ...options,
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': 'Bearer ' + token } : {}),
+                    ...(options.headers || {})
+                }
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || ('Backend error ' + response.status));
+            return data;
+        }
+
+        function setStatusText(id, text, ok) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = text;
+            el.style.color = ok === true ? '#00ff88' : ok === false ? '#ff4444' : '#ffaa00';
+        }
+
+        async function loadBackendConfig() {
+            try {
+                const config = await apiFetch('/api/config');
+                backendOnline = true;
+                if (config.simulator_enabled) simulatorEnabled = true;
+                setStatusText('backendStatus', 'Connected', true);
+                setupLiveStream(config.stream_url);
+                addAlert('Backend Connected',
+                    simulatorEnabled ? 'Simulator mode is ON (training data, clearly labelled).'
+                                     : 'Real data mode. Simulator is off.', 'info');
+            } catch (error) {
+                backendOnline = false;
+                setStatusText('backendStatus', 'Offline — start/deploy the backend', false);
+                setStatusText('streamStatus', 'Unknown (backend offline)', null);
+                document.getElementById('feedStatus').textContent = '🎥 NO STREAM — BACKEND OFFLINE';
+            }
+            updateAPIStatus();
+        }
+
+        function setupLiveStream(streamUrl) {
+            const container = document.querySelector('.live-feed-container');
+            const video = document.getElementById('liveVideo');
+            if (!streamUrl) {
+                setStatusText('streamStatus', 'No stream configured', null);
+                document.getElementById('feedStatus').textContent = '🎥 NO STREAM CONFIGURED';
+                document.getElementById('feedDot').classList.add('offline-indicator');
+                return;
+            }
+            container.classList.add('has-stream');
+            video.style.display = 'block';
+            if (streamUrl.includes('.m3u8') && window.Hls && Hls.isSupported()) {
+                const hls = new Hls();
+                hls.loadSource(streamUrl);
+                hls.attachMedia(video);
+            } else {
+                video.src = streamUrl; // native HLS (Safari) / MP4 / WebM
+            }
+            video.play().catch(() => {});
+            setStatusText('streamStatus', 'Stream configured', true);
+            document.getElementById('feedStatus').textContent = '🔴 LIVE FEED';
+            document.getElementById('feedDot').classList.remove('offline-indicator');
+        }
+
+        function toggleFullscreen(elementId) {
+            const el = document.getElementById(elementId);
+            if (!el) return;
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            } else if (el.requestFullscreen) {
+                el.requestFullscreen().catch(() => addAlert('Fullscreen', 'Fullscreen was blocked by the browser', 'warning'));
+            }
+        }
+        document.addEventListener('fullscreenchange', () => {
+            setTimeout(() => { if (map) map.invalidateSize(); }, 250);
+        });
+
+        async function pollBackendDetections() {
+            if (!backendOnline) return;
+            try {
+                const { detections } = await apiFetch('/api/detections?limit=50');
+                detections.slice().reverse().forEach(d => {
+                    if (seenBackendDetections.has(d.id)) return;
+                    seenBackendDetections.add(d.id);
+                    if (d.lat != null && d.lon != null) {
+                        addDetection(d.species, d.count || 1,
+                            Math.round((d.confidence || 0) * (d.confidence <= 1 ? 100 : 1)),
+                            d.type || 'wildlife', [d.lat, d.lon], d.source || 'backend');
+                        addDetectionMarker([d.lat, d.lon], d.type === 'threat' ? 'threat' : 'animal', d.species);
+                    }
+                });
+            } catch (error) { /* status panel already reports backend state */ }
+        }
+
+        async function checkDroneTelemetry(protocol) {
+            // Real connection = fresh telemetry in the backend from a bridge.
+            const { telemetry } = await apiFetch('/api/telemetry/latest');
+            const drones = await apiFetch('/api/drones');
+            const byId = Object.fromEntries((drones.drones || []).map(d => [d.id, d]));
+            const fresh = (telemetry || []).filter(t =>
+                Date.now() - new Date(t.ts).getTime() < 60000 &&
+                (!protocol || protocol === 'generic_http' || (byId[t.drone_id] || {}).adapter === protocol));
+            return fresh;
+        }
+
 
         // Comprehensive African wildlife database
         const africanWildlifeDB = {
@@ -1667,6 +1854,10 @@
         // Enhanced geolocation with Nominatim API
         async function searchLocation(query) {
             try {
+                if (backendOnline) {
+                    const data = await apiFetch('/api/geocode?q=' + encodeURIComponent(query));
+                    return data.results || [];
+                }
                 const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`);
                 const data = await response.json();
                 return data;
@@ -1710,6 +1901,7 @@
             }
             
             try {
+                if (backendOnline) return await apiFetch(`/api/weather?lat=${lat}&lon=${lon}`);
                 const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,visibility,uv_index&daily=temperature_2m_max,temperature_2m_min`);
                 const data = await response.json();
                 
@@ -1742,19 +1934,7 @@
                 }
             }
             
-            // Fallback simulated weather based on location
-            return {
-                current_weather: {
-                    temperature: 24 + Math.random() * 10,
-                    windspeed: 10 + Math.random() * 15,
-                    weathercode: 0
-                },
-                hourly: {
-                    relative_humidity_2m: [65 + Math.random() * 20],
-                    visibility: [15000 + Math.random() * 5000],
-                    uv_index: [5 + Math.random() * 3]
-                }
-            };
+            return null; // no cached real weather: show unavailable, never invent it
         }
 
         // Enhanced location name resolution with offline fallback
@@ -1764,6 +1944,10 @@
             }
             
             try {
+                if (backendOnline) {
+                    const data = await apiFetch(`/api/reverse?lat=${lat}&lon=${lon}`);
+                    return data.display_name || 'Unknown Location';
+                }
                 const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&addressdetails=1`);
                 const data = await response.json();
                 return data.display_name || 'Unknown Location';
@@ -1787,6 +1971,7 @@
 
         // Real wildlife identification using APIs
         async function identifySpecies(imageData, location) {
+            if (!simulatorEnabled) return null; // real ID comes from a detector posting to /api/detections
             if (!isOnline) {
                 return identifySpeciesOffline(imageData, location);
             }
@@ -1819,7 +2004,14 @@
         // Get nearby species from APIs
         async function getNearbySpecies(lat, lon) {
             try {
-                // This would be a real API call in production
+                if (backendOnline) {
+                    const data = await apiFetch(`/api/wildlife/nearby?lat=${lat}&lon=${lon}&radius_km=50`);
+                    return (data.results || []).map(r => ({
+                        preferred_common_name: r.species,
+                        scientific_name: r.scientific_name,
+                        source: r.source
+                    }));
+                }
                 const response = await fetch(`${wildlifeAPIs.inaturalist}?lat=${lat}&lng=${lon}&radius=50&per_page=100`);
                 const data = await response.json();
                 return data.results || [];
@@ -1941,7 +2133,12 @@
 
         // Initialize enhanced system
         function initializeSystem() {
+            loadBackendConfig();
             initializeMap();
+            document.getElementById('mapFullscreen').addEventListener('click', () => toggleFullscreen('mapPanel'));
+            document.getElementById('feedFullscreen').addEventListener('click', () => toggleFullscreen('feedPanel'));
+            setInterval(pollBackendDetections, 10000);
+            setTimeout(pollBackendDetections, 3000);
             initializeDroneConnection();
             updateSystemTime();
             updateSliderValues();
@@ -1966,15 +2163,11 @@
 
         // Initialize drone connection system
         function initializeDroneConnection() {
-            // Simulate searching for drones
-            setTimeout(() => {
-                if (currentDroneProtocol === 'simulator') {
-                    simulateDroneConnection();
-                } else {
-                    // Real drone connection would happen here
-                    addAlert('Drone Search', 'Searching for compatible drones...', 'info');
-                }
-            }, 2000);
+            updateConnectionStatus('No drone telemetry yet', false);
+            document.getElementById('droneStatus').textContent = 'No Drone Connected';
+            if (simulatorEnabled) {
+                setTimeout(simulateDroneConnection, 1000);
+            }
         }
 
         // Simulate drone connection for demo
@@ -1984,179 +2177,78 @@
             document.getElementById('droneAlphaStatus').textContent = 'Online';
             document.getElementById('droneBetaStatus').textContent = 'Online';
             document.getElementById('droneGammaStatus').textContent = 'Online';
-            addAlert('Drone Connected', 'Simulator drone fleet connected and ready', 'info');
+            document.getElementById('droneStatus').textContent = 'Simulator (training)';
+            addAlert('Simulator Connected', 'Training simulator only — this is not a real drone.', 'warning');
         }
 
-        // Real drone connection function
+        // Real drone connection: a drone is "connected" when a bridge for
+        // the selected adapter is sending fresh telemetry to the backend.
+        // This one check covers every brand, because bridges normalise data.
         async function connectRealDrone() {
             const protocol = document.getElementById('droneProtocol').value;
-            const method = document.getElementById('connectionMethod').value;
-            
-            addAlert('Connecting...', `Attempting connection via ${protocol} using ${method}`, 'info');
-            
+            currentDroneProtocol = protocol;
+            if (protocol === 'simulator') {
+                simulatorEnabled = true;
+                simulateDroneConnection();
+                return;
+            }
+            if (!backendOnline) {
+                addAlert('Backend Offline', 'Start/deploy the WildGuard backend first — drone bridges report to it.', 'warning');
+                updateConnectionStatus('Backend offline', false);
+                return;
+            }
+            addAlert('Checking Telemetry', `Looking for fresh ${protocol} telemetry in the backend…`, 'info');
             try {
-                // This would contain real drone SDK integration
-                switch (protocol) {
-                    case 'mavlink':
-                        await connectMAVLink(method);
-                        break;
-                    case 'dji':
-                        await connectDJI(method);
-                        break;
-                    case 'parrot':
-                        await connectParrot(method);
-                        break;
-                    case 'yuneec':
-                        await connectYuneec(method);
-                        break;
-                    case 'custom':
-                        await connectCustom(method);
-                        break;
-                    default:
-                        simulateDroneConnection();
+                const fresh = await checkDroneTelemetry(protocol);
+                if (fresh.length > 0) {
+                    const t = fresh[0];
+                    droneConnected = true;
+                    if (t.lat != null && t.lon != null) {
+                        dronePosition = [t.lat, t.lon];
+                        droneMarker.setLatLng(dronePosition);
+                        map.setView(dronePosition, 14);
+                    }
+                    updateConnectionStatus('Connected: ' + t.drone_id, true);
+                    document.getElementById('droneStatus').textContent = 'Drone Connected';
+                    addAlert('Drone Connected', `${t.drone_id} is sending live telemetry.`, 'info');
+                } else {
+                    droneConnected = false;
+                    updateConnectionStatus('No fresh telemetry', false);
+                    addAlert('No Drone Telemetry',
+                        'No bridge is reporting for this adapter yet. Start the bridge for your drone (docs/DRONES.md), then connect again.',
+                        'warning');
                 }
             } catch (error) {
-                addAlert('Connection Failed', `Failed to connect: ${error.message}`, 'warning');
-                updateConnectionStatus('Failed', false);
+                updateConnectionStatus('Connection check failed', false);
+                addAlert('Connection Failed', error.message, 'warning');
             }
         }
 
-        // MAVLink connection (would be real implementation)
-        async function connectMAVLink(method) {
-            // Simulate MAVLink connection
-            return new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    if (Math.random() > 0.3) { // 70% success rate simulation
-                        droneConnected = true;
-                        updateConnectionStatus('MAVLink Connected', true);
-                        addAlert('MAVLink Connected', 'ArduPilot/PX4 drone connected successfully', 'info');
-                        resolve();
-                    } else {
-                        reject(new Error('MAVLink connection timeout'));
+        // Periodically refresh real drone position from backend telemetry.
+        async function checkDroneConnection() {
+            if (!backendOnline || simulatorEnabled) return;
+            try {
+                const fresh = await checkDroneTelemetry(currentDroneProtocol);
+                if (fresh.length > 0) {
+                    const t = fresh[0];
+                    droneConnected = true;
+                    if (t.lat != null && t.lon != null) {
+                        dronePosition = [t.lat, t.lon];
+                        droneMarker.setLatLng(dronePosition);
+                        updateDroneLocationDisplay();
                     }
-                }, 3000);
-            });
-        }
-
-        // DJI SDK connection
-        async function connectDJI(method) {
-            return new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    if (Math.random() > 0.2) {
-                        droneConnected = true;
-                        updateConnectionStatus('DJI Connected', true);
-                        addAlert('DJI Connected', 'DJI drone connected via SDK', 'info');
-                        resolve();
-                    } else {
-                        reject(new Error('DJI SDK authentication failed'));
+                    if (t.battery_pct != null) {
+                        document.getElementById('signalStrength').textContent =
+                            'Battery ' + Math.round(t.battery_pct) + '%';
                     }
-                }, 4000);
-            });
-        }
-
-        // Parrot SDK connection
-        async function connectParrot(method) {
-            return new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    if (Math.random() > 0.25) {
-                        droneConnected = true;
-                        updateConnectionStatus('Parrot Connected', true);
-                        addAlert('Parrot Connected', 'Parrot drone connected via Ground SDK', 'info');
-                        resolve();
-                    } else {
-                        reject(new Error('Parrot Ground SDK connection failed'));
-                    }
-                }, 3500);
-            });
-        }
-
-        // Yuneec SDK connection
-        async function connectYuneec(method) {
-            return new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    if (Math.random() > 0.3) {
-                        droneConnected = true;
-                        updateConnectionStatus('Yuneec Connected', true);
-                        addAlert('Yuneec Connected', 'Yuneec drone connected successfully', 'info');
-                        resolve();
-                    } else {
-                        reject(new Error('Yuneec SDK connection timeout'));
-                    }
-                }, 3000);
-            });
-        }
-
-        // Custom protocol connection
-        async function connectCustom(method) {
-            return new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    if (Math.random() > 0.4) {
-                        droneConnected = true;
-                        updateConnectionStatus('Custom Connected', true);
-                        addAlert('Custom Connected', 'Custom protocol drone connected', 'info');
-                        resolve();
-                    } else {
-                        reject(new Error('Custom protocol handshake failed'));
-                    }
-                }, 2000);
-            });
-        }
-
-        // Update connection status
-        function updateConnectionStatus(status, connected) {
-            document.getElementById('connectionStatus').textContent = status;
-            const dot = document.getElementById('connectionDot');
-            
-            if (connected) {
-                dot.classList.remove('offline-indicator');
-                dot.style.background = '#00ff88';
-            } else {
-                dot.classList.add('offline-indicator');
-                dot.style.background = '#ff4444';
-            }
-        }
-
-        // Check drone connection periodically
-        function checkDroneConnection() {
-            if (droneConnected && missionActive) {
-                // Simulate connection health check
-                const connectionHealth = Math.random();
-                
-                if (connectionHealth < 0.05) { // 5% chance of connection issue
+                } else if (droneConnected) {
                     droneConnected = false;
-                    updateConnectionStatus('Connection Lost', false);
-                    addAlert('Connection Lost', 'Drone connection lost - attempting reconnection', 'warning');
-                    
-                    // Auto-reconnect attempt
-                    setTimeout(() => {
-                        if (Math.random() > 0.3) {
-                            droneConnected = true;
-                            updateConnectionStatus('Reconnected', true);
-                            addAlert('Reconnected', 'Drone connection restored', 'info');
-                        }
-                    }, 5000);
+                    updateConnectionStatus('Telemetry stale', false);
+                    addAlert('Connection Lost', 'Drone telemetry has gone stale (no update in 60s).', 'warning');
                 }
-                
-                // Update signal strength and range
-                const distance = calculateDroneDistance();
-                const signalStrength = Math.max(20, 100 - (distance * 2));
-                
-                document.getElementById('signalStrength').textContent = `${signalStrength.toFixed(0)}%`;
-                document.getElementById('droneRange').textContent = `${distance.toFixed(1)} km`;
-                
-                // Update signal strength color
-                const strengthElement = document.getElementById('signalStrength');
-                if (signalStrength > 70) {
-                    strengthElement.style.color = '#00ff88';
-                } else if (signalStrength > 40) {
-                    strengthElement.style.color = '#ffaa00';
-                } else {
-                    strengthElement.style.color = '#ff4444';
-                }
-            }
+            } catch (error) { /* backend status panel covers this */ }
         }
 
-        // Calculate distance from home base
         function calculateDroneDistance() {
             const homeBase = [-1.5043, 35.1432]; // Maasai Mara
             const R = 6371; // Earth's radius in km
@@ -2227,21 +2319,26 @@
         }
 
         // Update API status
-        function updateAPIStatus() {
-            const apis = ['inaturalistStatus', 'ebirdStatus', 'africaStatus'];
-            
-            apis.forEach(apiId => {
-                const element = document.getElementById(apiId);
-                if (isOnline) {
-                    // Simulate API health check
-                    const isHealthy = Math.random() > 0.1; // 90% uptime
-                    element.textContent = isHealthy ? 'Connected' : 'Degraded';
-                    element.style.color = isHealthy ? '#00ff88' : '#ffaa00';
-                } else {
-                    element.textContent = 'Offline';
-                    element.style.color = '#ff4444';
-                }
-            });
+        async function updateAPIStatus() {
+            if (!backendOnline) {
+                ['inaturalistStatus', 'gbifStatus', 'ebirdStatus'].forEach(id =>
+                    setStatusText(id, 'Unknown (backend offline)', null));
+                return;
+            }
+            try {
+                const status = await apiFetch('/api/status');
+                const ext = status.external || {};
+                setStatusText('backendStatus', 'Connected', true);
+                setStatusText('inaturalistStatus', ext.inaturalist || 'unknown', ext.inaturalist === 'connected');
+                setStatusText('gbifStatus', ext.gbif || 'unknown', ext.gbif === 'connected');
+                setStatusText('ebirdStatus',
+                    ext.ebird === 'configured' ? 'Configured' : 'Not configured (needs EBIRD_API_KEY)',
+                    ext.ebird === 'configured' ? true : null);
+                if (!status.stream_configured) setStatusText('streamStatus', 'No stream configured', null);
+            } catch (error) {
+                backendOnline = false;
+                setStatusText('backendStatus', 'Offline', false);
+            }
         }
 
         // Initialize enhanced map with location search
@@ -2466,7 +2563,7 @@
         // Enhanced habitat type detection
         function getHabitatType(lat, lng) {
             // More detailed habitat classification based on coordinates
-            if (lat >= -35 && lat <= 37 && lon >= -17 && lon <= 51) { // Africa
+            if (lat >= -35 && lat <= 37 && lng >= -17 && lng <= 51) { // Africa
                 if (lat >= -1.5 && lat <= -1.0 && lng >= 35.0 && lng <= 35.5) return 'Maasai Mara Savanna';
                 if (lat >= -3.5 && lat <= -1.5 && lng >= 34.5 && lng <= 36.0) return 'Serengeti Plains';
                 if (lat >= -25.0 && lat <= -22.0 && lng >= 30.0 && lng <= 32.0) return 'Kruger Bushveld';
@@ -2657,7 +2754,7 @@
         function initializeAudioAnalysis() {
             // Simulate audio detection system with enhanced bird call recognition
             setInterval(() => {
-                if (audioAnalysisMode && missionActive) {
+                if (audioAnalysisMode && missionActive && simulatorEnabled) {
                     simulateAudioDetection();
                 }
             }, 5000);
@@ -3443,12 +3540,32 @@
             document.getElementById('droneBetaStatus').textContent = 'Active';
             document.getElementById('droneGammaStatus').textContent = 'Active';
             
-            addAlert('Mission Started', 'Enhanced conservation mission initiated with real-time wildlife monitoring', 'info');
+            addAlert('Mission Started', simulatorEnabled
+                ? 'Simulator mission started (training data).'
+                : 'Mission started. Real detections and telemetry come from connected drones/bridges.', 'info');
+            if (backendOnline) {
+                apiFetch('/api/missions', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name: 'WildGuard mission ' + new Date().toISOString(),
+                        type: document.getElementById('missionType').value,
+                        status: 'active',
+                        params: {
+                            altitude_m: document.getElementById('altitude').value,
+                            speed_kmh: document.getElementById('speed').value,
+                            pattern: document.getElementById('pattern').value,
+                            simulator: simulatorEnabled
+                        }
+                    })
+                }).catch(() => addAlert('Backend', 'Mission could not be saved (login required?)', 'warning'));
+            }
             clearDetections();
             
             map.setView(dronePosition, 16);
             
-            document.getElementById('feedStatus').textContent = '🎥 LIVE MULTI-FEED ACTIVE';
+            if (!document.querySelector('.live-feed-container.has-stream')) {
+                document.getElementById('feedStatus').textContent = '🎥 NO STREAM CONFIGURED';
+            }
         }
 
         function returnHome() {
@@ -3522,7 +3639,7 @@
         }
 
         function simulateDetections() {
-            if (!missionActive) return;
+            if (!missionActive || !simulatorEnabled) return; // real detections arrive via the backend
             
             const mode = document.getElementById('detectionMode').value;
             const sensitivity = parseInt(document.getElementById('sensitivity').value);
@@ -3602,7 +3719,7 @@
             }
         }
 
-        function addDetection(species, count, confidence, type, location) {
+        function addDetection(species, count, confidence, type, location, source) {
             const detectionList = document.getElementById('detectionList');
             const time = new Date().toLocaleTimeString();
             
@@ -3616,7 +3733,7 @@
                         ${time} • GPS: ${location[0].toFixed(4)}, ${location[1].toFixed(4)} • 
                         ${type === 'wildlife' ? 'Wildlife Detection' : type === 'threat' ? 'Security Threat' : 'Environmental Alert'}
                         ${type === 'threat' ? ' • Auto-response activated' : ''}
-                        ${isOnline ? ' • Real-time API verification' : ' • Offline detection'}
+                        ${' • Source: ' + (source || (simulatorEnabled ? 'simulator (training)' : 'backend'))}
                     </div>
                 </div>
                 <div class="confidence-bar">
@@ -3738,14 +3855,9 @@
                 document.getElementById('temperature').textContent = temp.toFixed(1) + '°C';
                 document.getElementById('windSpeed').textContent = Math.round(wind);
             } else {
-                // Fallback simulation
-                const temp = 24.3 + (Math.random() - 0.5) * 3;
-                const humidity = 67 + (Math.random() - 0.5) * 15;
-                const wind = 12 + (Math.random() - 0.5) * 10;
-                
-                document.getElementById('temperature').textContent = temp.toFixed(1) + '°C';
-                document.getElementById('humidity').textContent = Math.round(humidity) + '%';
-                document.getElementById('windSpeed').textContent = Math.round(wind);
+                document.getElementById('temperature').textContent = '--';
+                document.getElementById('humidity').textContent = '--';
+                document.getElementById('windSpeed').textContent = '--';
             }
         }
 
@@ -3837,9 +3949,8 @@
             initializeSystem();
             
             setTimeout(() => {
-                addAlert('WildGuard AI Enhanced', 'Advanced wildlife conservation system fully operational with real API integration', 'info');
-                addAlert('Multi-Drone Support', 'Compatible with MAVLink, DJI, Parrot, Yuneec drones - Offline mode available', 'info');
-                addAlert('Wildlife APIs Connected', 'iNaturalist, eBird, GBIF, and African Wildlife databases active', 'info');
+                addAlert('WildGuard AI', 'Map and live feed are full screen. Use the ⛶ buttons for true fullscreen.', 'info');
+                addAlert('Multi-Drone Support', 'MAVLink natively; DJI, Parrot, Autel, Skydio and custom aircraft via bridges. See docs/DRONES.md.', 'info');
             }, 3000);
         });
 

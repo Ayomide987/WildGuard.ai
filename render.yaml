@@ -1,0 +1,32 @@
+# WildGuard backend on Render (free tier first).
+# GitHub Pages can only serve the static frontend; this service runs the
+# backend AND serves the frontend, so its onrender.com URL is the one
+# public link where everything works.
+#
+# Free-tier limits: spins down after ~15 minutes idle (first request then
+# takes about a minute), and there is no persistent disk, so the SQLite
+# database resets on restart/redeploy. To go always-on with kept data:
+# change plan to starter, add a disk mounted at /data, and set
+# DATABASE_PATH to /data/wildguard.db.
+services:
+  - type: web
+    name: wildguard-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_PATH
+        value: /tmp/wildguard.db
+      - key: INGEST_API_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: STREAM_URL
+        sync: false
+      - key: SIMULATOR_ENABLED
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        value: "*"

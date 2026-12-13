@@ -508,6 +508,7 @@
         <div class="alternative-login">
             <div class="quick-access">
                 <button class="quick-btn" id="guestAccess">👁️ Demo Mode</button>
+                <button class="quick-btn" id="registerAccess">📝 Create Account</button>
                 <button class="quick-btn" id="offlineMode">📱 Offline Access</button>
                 <button class="quick-btn" id="emergencyAccess">🚨 Emergency</button>
             </div>
@@ -522,7 +523,7 @@
 
         <!-- Security Badge -->
         <div class="security-badge">
-            🔒 Secured with 256-bit encryption
+            🔒 Accounts are verified by the WildGuard backend
         </div>
     </div>
 
@@ -564,6 +565,11 @@
                 document.getElementById('guestAccess').addEventListener('click', (e) => {
                     e.preventDefault();
                     this.handleGuestLogin();
+                });
+
+                document.getElementById('registerAccess').addEventListener('click', (e) => {
+                    e.preventDefault();
+                    this.handleRegister();
                 });
 
                 document.getElementById('offlineMode').addEventListener('click', (e) => {
@@ -654,78 +660,78 @@
                 }
             }
 
+            apiBase() {
+                return (localStorage.getItem('wildguard_api_base') ||
+                    (location.hostname.endsWith('github.io') ? '' : location.origin)).replace(/\/$/, '');
+            }
+
+            async handleRegister() {
+                const username = document.getElementById('username').value.trim();
+                const password = document.getElementById('password').value;
+                if (!this.selectedOrg || !this.selectedRole) {
+                    this.showError('Select organization and access level first');
+                    return;
+                }
+                if (!username || password.length < 8) {
+                    this.showError('Enter a username and a password of 8+ characters');
+                    return;
+                }
+                this.showLoading(true);
+                try {
+                    const base = this.apiBase();
+                    if (!base) throw new Error('No backend configured for this site yet');
+                    const response = await fetch(base + '/api/auth/register', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            username, password, name: username,
+                            role: this.selectedRole, organization: this.selectedOrg
+                        })
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.error || 'Registration failed');
+                    this.showSuccess('Account created — now tap Secure Login');
+                } catch (error) {
+                    this.showError(error.message);
+                } finally {
+                    this.showLoading(false);
+                }
+            }
+
             async authenticate(username, password, organization, role) {
-                // Simulate different authentication scenarios
-                const users = {
-                    // Demo accounts
-                    'demo': { 
-                        password: 'demo', 
-                        name: 'Demo User', 
-                        role: 'ranger', 
-                        org: 'any',
-                        permissions: ['view', 'basic_control']
-                    },
-                    'admin': { 
-                        password: 'admin123', 
-                        name: 'Administrator', 
-                        role: 'admin', 
-                        org: 'any',
-                        permissions: ['full_access', 'user_management', 'system_config']
-                    },
-                    'ranger01': { 
-                        password: 'ranger123', 
-                        name: 'Field Ranger Smith', 
-                        role: 'ranger', 
-                        org: 'kws',
-                        permissions: ['field_ops', 'emergency_response', 'evidence_collection']
-                    },
-                    'pilot01': { 
-                        password: 'pilot123', 
-                        name: 'Drone Pilot Johnson', 
-                        role: 'pilot', 
-                        org: 'any',
-                        permissions: ['drone_control', 'flight_planning', 'video_capture']
-                    },
-                    'researcher01': { 
-                        password: 'research123', 
-                        name: 'Dr. Wildlife Expert', 
-                        role: 'researcher', 
-                        org: 'research',
-                        permissions: ['data_analysis', 'species_id', 'reporting']
-                    }
-                };
-
-                // Simulate API delay
-                await new Promise(resolve => setTimeout(resolve, 1500));
-
-                const user = users[username.toLowerCase()];
-                
-                if (!user) {
-                    return { success: false, message: 'User not found' };
+                const base = this.apiBase();
+                if (!base) {
+                    return { success: false, message: 'Backend not configured for this site. Use Demo Mode, or deploy the backend and set wildguard_api_base.' };
                 }
-
-                if (user.password !== password) {
-                    return { success: false, message: 'Invalid password' };
+                let response;
+                try {
+                    response = await fetch(base + '/api/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, password })
+                    });
+                } catch (error) {
+                    return { success: false, message: 'Cannot reach the WildGuard backend. Is it running?' };
                 }
-
-                if (user.org !== 'any' && user.org !== organization) {
-                    return { success: false, message: 'Invalid organization for this user' };
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    return { success: false, message: data.error || 'Authentication failed' };
                 }
-
-                if (user.role !== role) {
-                    return { success: false, message: 'Invalid access level for this user' };
+                if (data.user.organization && data.user.organization !== organization) {
+                    return { success: false, message: 'This account belongs to a different organization' };
                 }
-
+                if (data.user.role !== role) {
+                    return { success: false, message: 'This account has a different access level: ' + data.user.role };
+                }
+                localStorage.setItem('wildguard_token', data.token);
                 return {
                     success: true,
                     user: {
-                        username: username,
-                        name: user.name,
-                        role: role,
-                        organization: organization,
-                        permissions: user.permissions,
-                        loginTime: new Date().toISOString(),
-                        sessionId: this.generateSessionId()
+                        username: data.user.username,
+                        name: data.user.name,
+                        role: data.user.role,
+                        organization: data.user.organization,
+                        loginTime: new Date().toISOString()
                     }
                 };
             }
@@ -750,46 +756,11 @@
             }
 
             handleEmergencyAccess() {
-                const emergencyCode = prompt('Enter emergency access code:');
-                
-                if (emergencyCode === 'WILDLIFE911' || emergencyCode === 'EMERGENCY') {
-                    this.currentUser = {
-                        username: 'emergency',
-                        name: 'Emergency User',
-                        role: 'emergency',
-                        organization: 'emergency',
-                        permissions: ['emergency_ops', 'full_access'],
-                        loginTime: new Date().toISOString(),
-                        sessionId: this.generateSessionId()
-                    };
-
-                    this.showSuccess('Emergency access granted');
-                    setTimeout(() => this.redirectToMainApp(), 1500);
-                } else {
-                    this.showError('Invalid emergency code');
-                }
+                this.showError('Emergency access codes are disabled. Log in with a real account, or use Demo Mode.');
             }
 
             async handleBiometricLogin() {
-                try {
-                    this.showLoading(true);
-                    
-                    // Simulate biometric authentication
-                    await new Promise(resolve => setTimeout(resolve, 2000));
-                    
-                    const storedUser = this.getStoredCredentials();
-                    if (storedUser) {
-                        this.currentUser = storedUser;
-                        this.showSuccess('Biometric authentication successful');
-                        setTimeout(() => this.redirectToMainApp(), 2000);
-                    } else {
-                        this.showError('No stored biometric credentials found');
-                    }
-                } catch (error) {
-                    this.showError('Biometric authentication failed');
-                } finally {
-                    this.showLoading(false);
-                }
+                this.showError('Biometric login is not configured on this deployment. Use your username and password.');
             }
 
             showOfflineMode() {
@@ -927,40 +898,6 @@
         // Initialize authentication system
         const auth = new WildGuardAuth();
 
-        // Demo credentials info popup
-        setTimeout(() => {
-            if (confirm('🎯 Would you like to see demo login credentials?')) {
-                alert(`🔐 Demo Login Credentials:
-
-📱 QUICK ACCESS:
-• Demo Mode: Click "Demo Mode" button
-• Emergency: Code "WILDLIFE911" or "EMERGENCY"
-• Offline: Click "Offline Access" (if you've logged in before)
-
-👤 FULL LOGIN CREDENTIALS:
-• Username: demo | Password: demo
-• Username: admin | Password: admin123  
-• Username: ranger01 | Password: ranger123
-• Username: pilot01 | Password: pilot123
-• Username: researcher01 | Password: research123
-
-🏢 ORGANIZATIONS:
-• WWF - World Wildlife Fund
-• KWS - Kenya Wildlife Service  
-• AWF - African Wildlife Foundation
-• Parks - National Parks
-• Research - Research Institutions
-• Custom - Custom Organization
-
-🎭 ROLES:
-• Field Ranger - Field operations & patrol
-• Researcher - Data analysis & species study
-• Administrator - Full system access
-• Drone Pilot - Drone operations & flight control
-
-💡 TIP: Select organization and role first, then enter credentials!`);
-            }
-        }, 2000);
     </script>
 </body>
 </html> 
