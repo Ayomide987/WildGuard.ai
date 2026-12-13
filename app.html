@@ -2343,8 +2343,8 @@
 
         // Initialize enhanced map with location search
         function initializeMap() {
-            // Initialize map with global view
-            map = L.map('realMap').setView([0, 0], 2);
+            // Real street map, centred on the operating area
+            map = L.map('realMap').setView(dronePosition, 11);
 
             // Add multiple tile layers for different views
             const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -2362,13 +2362,13 @@
                 maxZoom: 17
             });
 
-            // Add satellite as default
-            satelliteLayer.addTo(map);
+            // Real street map is the default view
+            streetLayer.addTo(map);
 
-            // Layer control
+            // Layer control (satellite/terrain remain optional views)
             const baseMaps = {
+                "Real Map": streetLayer,
                 "Satellite": satelliteLayer,
-                "Street Map": streetLayer,
                 "Terrain": terrainLayer
             };
             L.control.layers(baseMaps).addTo(map);
