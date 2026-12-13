@@ -1,0 +1,37 @@
+# WildGuard full stack: backend + MediaMTX video server.
+#   docker compose up --build
+# Frontend + API:  http://localhost:8000
+# Publish a drone/camera stream (RTSP) to: rtsp://localhost:8554/drone
+#   e.g. ffmpeg -re -i <camera> -c copy -f rtsp rtsp://localhost:8554/drone
+# Browsers then play it as HLS at: http://localhost:8888/drone/index.m3u8
+# Set STREAM_URL to that HLS URL (use your public hostname in production).
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      INGEST_API_KEY: "${INGEST_API_KEY:-change-me}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      STREAM_URL: "${STREAM_URL:-}"
+      SIMULATOR_ENABLED: "${SIMULATOR_ENABLED:-false}"
+      EBIRD_API_KEY: "${EBIRD_API_KEY:-}"
+    volumes:
+      - wildguard-data:/data
+    restart: unless-stopped
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    ports:
+      - "1935:1935"   # RTMP publish (e.g. DJI Cloud API)
+      - "8554:8554"   # RTSP publish/play
+      - "8888:8888"   # HLS playback for browsers
+      - "8889:8889"   # WebRTC playback
+      - "8189:8189/udp"
+    restart: unless-stopped
+    # Production: add authentication to MediaMTX publish/read paths and put
+    # both services behind HTTPS. Do not expose an open relay to the internet.
+
+volumes:
+  wildguard-data:
