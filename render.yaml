@@ -14,6 +14,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
+    autoDeploy: true
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_PATH

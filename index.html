@@ -532,14 +532,16 @@
         class WildGuardAuth {
             constructor() {
                 this.currentUser = null;
-                this.selectedOrg = null;
-                this.selectedRole = null;
+                this.selectedOrg = 'custom';
+                this.selectedRole = 'admin';
                 this.isOnline = navigator.onLine;
                 this.init();
             }
 
             init() {
                 this.bindEvents();
+                this.selectOrganization(this.selectedOrg);
+                this.selectRole(this.selectedRole);
                 this.checkStoredCredentials();
                 this.checkOnlineStatus();
             }
